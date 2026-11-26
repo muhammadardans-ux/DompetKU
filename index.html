@@ -1166,13 +1166,24 @@
 
     <!-- ==================== TAB: INCOME ==================== -->
     <section id="tab-incomes" class="tab-panel">
+      <div class="card" style="margin-bottom:20px;">
+        <div class="card-head">
+          <div>
+            <h2>Ringkasan Income</h2>
+            <div class="card-subtitle" id="incomeChartSubtitle">Distribusi pendapatan per sumber bulan ini</div>
+          </div>
+          <button class="btn btn-primary" onclick="openIncomeModal()">+ Income Baru</button>
+        </div>
+        <div id="incomeDonutBox"></div>
+      </div>
+
       <div class="card">
         <div class="card-head">
           <div>
-            <h2>Daftar Income</h2>
+            <h3>Daftar Pemasukan</h3>
             <div class="card-subtitle" id="incomeSummaryLine">Total bulan ini: Rp 0</div>
           </div>
-          <button class="btn btn-primary" onclick="openIncomeModal()">+ Income Baru</button>
+          <button class="link-action" id="btnResetIncFilter" style="display:none;" onclick="setIncomeSourceFilter('')">Tampilkan Semua</button>
         </div>
         <div id="incomesList" class="sub-list"></div>
       </div>
@@ -1699,7 +1710,8 @@
       selectedMonth: new Date().toISOString().slice(0, 7),
       strategy: 'snowball',
       extraPay: 0,
-      expenseCategoryFilter: ''
+      expenseCategoryFilter: '',
+      incomeSourceFilter: ''
     };
 
     /* ==================== INIT ==================== */
@@ -2500,14 +2512,109 @@
       }
     }
 
+    const INCOME_COLORS = {
+      'Gaji': '#0277bd',
+      'Freelance': '#16a34a',
+      'Usaha / Bisnis': '#0d9488',
+      'Bonus / THR': '#8b5cf6',
+      'Investasi / Dividen': '#0ea5e9',
+      'Lainnya': '#64748b'
+    };
+
+    function setIncomeSourceFilter(src) {
+      state.incomeSourceFilter = state.incomeSourceFilter === src ? '' : src;
+      renderIncomes();
+    }
+
     function renderIncomes() {
       const ym = state.selectedMonth;
-      const list = state.incomes
+      const allMonthList = state.incomes
         .filter((i) => String(i.Tanggal || '').startsWith(ym))
         .sort((a, b) => String(b.Tanggal || '').localeCompare(String(a.Tanggal || '')));
 
-      document.getElementById('incomeSummaryLine').textContent =
-        `Total bulan ${ym}: ${fmtRp(sum(list, 'Nominal'))} (${list.length} entri)`;
+      const totalMonth = sum(allMonthList, 'Nominal');
+      const activeFilter = state.incomeSourceFilter;
+      const list = activeFilter
+        ? allMonthList.filter((i) => (i.Sumber || 'Lainnya') === activeFilter)
+        : allMonthList;
+
+      document.getElementById('incomeChartSubtitle').textContent =
+        `Distribusi pendapatan per sumber periode ${ym}`;
+
+      const resetBtn = document.getElementById('btnResetIncFilter');
+      if (resetBtn) resetBtn.style.display = activeFilter ? 'inline-flex' : 'none';
+
+      document.getElementById('incomeSummaryLine').textContent = activeFilter
+        ? `Filter "${activeFilter}": ${fmtRp(sum(list, 'Nominal'))} (${list.length} entri)`
+        : `Total bulan ${ym}: ${fmtRp(totalMonth)} (${allMonthList.length} entri)`;
+
+      // Render Income Donut Chart
+      const donutEl = document.getElementById('incomeDonutBox');
+      if (donutEl) {
+        if (allMonthList.length === 0 || totalMonth <= 0) {
+          donutEl.innerHTML = `<div class="empty-box">Belum ada pemasukan di bulan ${ym} untuk ditampilkan di grafik donat.</div>`;
+        } else {
+          const map = {};
+          allMonthList.forEach((i) => {
+            const k = i.Sumber || 'Lainnya';
+            map[k] = (map[k] || 0) + num(i.Nominal);
+          });
+          const sources = Object.entries(map).sort((a, b) => b[1] - a[1]);
+          const fallbackPalette = ['#0277bd', '#16a34a', '#0d9488', '#8b5cf6', '#0ea5e9', '#64748b'];
+
+          const r = 68;
+          const circ = 2 * Math.PI * r;
+          let offset = 0;
+          const slicesSvg = sources.map(([src, val], idx) => {
+            const frac = val / totalMonth;
+            const dash = Math.max(0, frac * circ - (sources.length > 1 ? 2.5 : 0));
+            const color = INCOME_COLORS[src] || fallbackPalette[idx % fallbackPalette.length];
+            const isDimmed = activeFilter && activeFilter !== src;
+            const seg = `<circle cx="95" cy="95" r="${r}" fill="none" stroke="${color}" stroke-width="22"
+              stroke-dasharray="${dash.toFixed(2)} ${(circ - dash).toFixed(2)}"
+              stroke-dashoffset="${(-offset).toFixed(2)}"
+              opacity="${isDimmed ? '0.28' : '1'}"
+              style="cursor:pointer; transition:opacity 0.2s;"
+              onclick="setIncomeSourceFilter('${escAttr(src)}')">
+              <title>${esc(src)}: ${fmtRp(val)} (${(frac * 100).toFixed(1)}%)</title>
+            </circle>`;
+            offset += frac * circ;
+            return seg;
+          }).join('');
+
+          const centerVal = activeFilter ? sum(list, 'Nominal') : totalMonth;
+          const centerLbl = activeFilter ? activeFilter : 'Total';
+
+          const svg = `
+            <svg width="190" height="190" viewBox="0 0 190 190" role="img" aria-label="Donut Chart Income">
+              <circle cx="95" cy="95" r="${r}" fill="none" stroke="#f3f4f6" stroke-width="22" />
+              <g transform="rotate(-90 95 95)">${slicesSvg}</g>
+              <text x="95" y="88" text-anchor="middle" fill="#6b7280" font-size="11" font-weight="600">${esc(centerLbl.length > 14 ? centerLbl.slice(0, 13) + '…' : centerLbl)}</text>
+              <text x="95" y="108" text-anchor="middle" fill="#0277bd" font-size="14" font-weight="800">${fmtShort(centerVal)}</text>
+            </svg>`;
+
+          const legendHtml = sources.map(([src, val], idx) => {
+            const pct = (val / totalMonth) * 100;
+            const color = INCOME_COLORS[src] || fallbackPalette[idx % fallbackPalette.length];
+            const isAct = activeFilter === src;
+            return `
+              <div class="donut-legend-row ${isAct ? 'active' : ''}" onclick="setIncomeSourceFilter('${escAttr(src)}')">
+                <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+                  <span class="legend-dot" style="width:10px; height:10px; background:${color}; flex-shrink:0;"></span>
+                  <span style="font-weight:600; color:var(--text-strong); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(src)}</span>
+                  <span style="font-size:11px; color:var(--text-muted);">(${pct.toFixed(1)}%)</span>
+                </div>
+                <strong class="tabular" style="color:var(--primary); white-space:nowrap;">${fmtRp(val)}</strong>
+              </div>`;
+          }).join('');
+
+          donutEl.innerHTML = `
+            <div class="donut-wrap">
+              <div class="donut-svg-box">${svg}</div>
+              <div class="donut-legend">${legendHtml}</div>
+            </div>`;
+        }
+      }
 
       const el = document.getElementById('incomesList');
       if (list.length === 0) {
