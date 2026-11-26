@@ -957,9 +957,6 @@
         <button class="btn btn-icon" id="btnPwaSettings" title="Pengaturan Koneksi & PIN" style="display:none;" onclick="openPwaAuthModal()">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
         </button>
-        <a id="sheetLink" href="#" target="_blank" rel="noopener" class="btn btn-pill" style="display:none; font-size:13px;">
-          Sheets
-        </a>
       </div>
     </div>
   </header>
@@ -1922,12 +1919,6 @@
         const rawName = state.userEmail.split('@')[0].split(/[._-]/)[0];
         const niceName = rawName ? rawName.charAt(0).toUpperCase() + rawName.slice(1) : '';
         if (niceName) document.getElementById('greetingText').textContent = `Hi, ${niceName} 👋`;
-      }
-
-      const sheetLink = document.getElementById('sheetLink');
-      if (state.sheetUrl) {
-        sheetLink.href = state.sheetUrl;
-        sheetLink.style.display = 'inline-flex';
       }
 
       populateWalletSelects();
