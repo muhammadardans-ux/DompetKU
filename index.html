@@ -851,6 +851,49 @@
     }
     @keyframes spin { to { transform: rotate(360deg); } }
 
+    .donut-wrap {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 18px;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+
+    @media (min-width: 640px) {
+      .donut-wrap { grid-template-columns: 200px 1fr; }
+    }
+
+    .donut-svg-box {
+      display: grid;
+      place-items: center;
+    }
+
+    .donut-legend {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .donut-legend-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: var(--surface-sub);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+      font-size: 13px;
+    }
+
+    .donut-legend-row:hover { border-color: #bfdbfe; }
+    .donut-legend-row.active {
+      background: var(--primary-soft);
+      border-color: var(--primary-border);
+    }
+
     .toast {
       position: fixed;
       bottom: 88px;
@@ -1137,13 +1180,24 @@
 
     <!-- ==================== TAB: PENGELUARAN ==================== -->
     <section id="tab-expenses" class="tab-panel">
+      <div class="card" style="margin-bottom:20px;">
+        <div class="card-head">
+          <div>
+            <h2>Ringkasan Pengeluaran</h2>
+            <div class="card-subtitle" id="expenseChartSubtitle">Distribusi pengeluaran per kategori bulan ini</div>
+          </div>
+          <button class="btn btn-primary" onclick="openExpenseModal()">+ Pengeluaran</button>
+        </div>
+        <div id="expenseDonutBox"></div>
+      </div>
+
       <div class="card">
         <div class="card-head">
           <div>
-            <h2>Catatan Pengeluaran</h2>
+            <h3>Daftar Transaksi Pengeluaran</h3>
             <div class="card-subtitle" id="expenseSummaryLine">Total bulan ini: Rp 0</div>
           </div>
-          <button class="btn btn-primary" onclick="openExpenseModal()">+ Pengeluaran</button>
+          <button class="link-action" id="btnResetExpFilter" style="display:none;" onclick="setExpenseCategoryFilter('')">Tampilkan Semua</button>
         </div>
         <div id="expensesList" class="sub-list"></div>
       </div>
@@ -1644,7 +1698,8 @@
       userEmail: '',
       selectedMonth: new Date().toISOString().slice(0, 7),
       strategy: 'snowball',
-      extraPay: 0
+      extraPay: 0,
+      expenseCategoryFilter: ''
     };
 
     /* ==================== INIT ==================== */
@@ -2482,14 +2537,110 @@
       `).join('');
     }
 
+    const EXPENSE_COLORS = {
+      'Cicilan Hutang': '#f97316',
+      'Kebutuhan Pokok': '#0277bd',
+      'Tagihan': '#0d9488',
+      'Transportasi': '#8b5cf6',
+      'Kesehatan': '#16a34a',
+      'Hiburan': '#ec4899',
+      'Lainnya': '#64748b'
+    };
+
+    function setExpenseCategoryFilter(cat) {
+      state.expenseCategoryFilter = state.expenseCategoryFilter === cat ? '' : cat;
+      renderExpenses();
+    }
+
     function renderExpenses() {
       const ym = state.selectedMonth;
-      const list = state.expenses
+      const allMonthList = state.expenses
         .filter((e) => String(e.Tanggal || '').startsWith(ym))
         .sort((a, b) => String(b.Tanggal || '').localeCompare(String(a.Tanggal || '')));
 
-      document.getElementById('expenseSummaryLine').textContent =
-        `Total bulan ${ym}: ${fmtRp(sum(list, 'Nominal'))} (${list.length} transaksi)`;
+      const totalMonth = sum(allMonthList, 'Nominal');
+      const activeFilter = state.expenseCategoryFilter;
+      const list = activeFilter
+        ? allMonthList.filter((e) => (e.Kategori || 'Lainnya') === activeFilter)
+        : allMonthList;
+
+      document.getElementById('expenseChartSubtitle').textContent =
+        `Distribusi pengeluaran per kategori periode ${ym}`;
+
+      const resetBtn = document.getElementById('btnResetExpFilter');
+      if (resetBtn) resetBtn.style.display = activeFilter ? 'inline-flex' : 'none';
+
+      document.getElementById('expenseSummaryLine').textContent = activeFilter
+        ? `Filter "${activeFilter}": ${fmtRp(sum(list, 'Nominal'))} (${list.length} transaksi)`
+        : `Total bulan ${ym}: ${fmtRp(totalMonth)} (${allMonthList.length} transaksi)`;
+
+      // Render Donut Chart
+      const donutEl = document.getElementById('expenseDonutBox');
+      if (donutEl) {
+        if (allMonthList.length === 0 || totalMonth <= 0) {
+          donutEl.innerHTML = `<div class="empty-box">Belum ada transaksi pengeluaran di bulan ${ym} untuk ditampilkan di grafik donat.</div>`;
+        } else {
+          const map = {};
+          allMonthList.forEach((e) => {
+            const k = e.Kategori || 'Lainnya';
+            map[k] = (map[k] || 0) + num(e.Nominal);
+          });
+          const cats = Object.entries(map).sort((a, b) => b[1] - a[1]);
+          const fallbackPalette = ['#0277bd', '#f97316', '#0d9488', '#8b5cf6', '#16a34a', '#ec4899', '#64748b'];
+
+          const r = 68;
+          const circ = 2 * Math.PI * r;
+          let offset = 0;
+          const slicesSvg = cats.map(([cat, val], idx) => {
+            const frac = val / totalMonth;
+            const dash = Math.max(0, frac * circ - (cats.length > 1 ? 2.5 : 0));
+            const color = EXPENSE_COLORS[cat] || fallbackPalette[idx % fallbackPalette.length];
+            const isDimmed = activeFilter && activeFilter !== cat;
+            const seg = `<circle cx="95" cy="95" r="${r}" fill="none" stroke="${color}" stroke-width="22"
+              stroke-dasharray="${dash.toFixed(2)} ${(circ - dash).toFixed(2)}"
+              stroke-dashoffset="${(-offset).toFixed(2)}"
+              opacity="${isDimmed ? '0.28' : '1'}"
+              style="cursor:pointer; transition:opacity 0.2s;"
+              onclick="setExpenseCategoryFilter('${escAttr(cat)}')">
+              <title>${esc(cat)}: ${fmtRp(val)} (${(frac * 100).toFixed(1)}%)</title>
+            </circle>`;
+            offset += frac * circ;
+            return seg;
+          }).join('');
+
+          const centerVal = activeFilter ? sum(list, 'Nominal') : totalMonth;
+          const centerLbl = activeFilter ? activeFilter : 'Total';
+
+          const svg = `
+            <svg width="190" height="190" viewBox="0 0 190 190" role="img" aria-label="Donut Chart Pengeluaran">
+              <circle cx="95" cy="95" r="${r}" fill="none" stroke="#f3f4f6" stroke-width="22" />
+              <g transform="rotate(-90 95 95)">${slicesSvg}</g>
+              <text x="95" y="88" text-anchor="middle" fill="#6b7280" font-size="11" font-weight="600">${esc(centerLbl.length > 14 ? centerLbl.slice(0, 13) + '…' : centerLbl)}</text>
+              <text x="95" y="108" text-anchor="middle" fill="#111827" font-size="14" font-weight="800">${fmtShort(centerVal)}</text>
+            </svg>`;
+
+          const legendHtml = cats.map(([cat, val], idx) => {
+            const pct = (val / totalMonth) * 100;
+            const color = EXPENSE_COLORS[cat] || fallbackPalette[idx % fallbackPalette.length];
+            const isAct = activeFilter === cat;
+            return `
+              <div class="donut-legend-row ${isAct ? 'active' : ''}" onclick="setExpenseCategoryFilter('${escAttr(cat)}')">
+                <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+                  <span class="legend-dot" style="width:10px; height:10px; background:${color}; flex-shrink:0;"></span>
+                  <span style="font-weight:600; color:var(--text-strong); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(cat)}</span>
+                  <span style="font-size:11px; color:var(--text-muted);">(${pct.toFixed(1)}%)</span>
+                </div>
+                <strong class="tabular" style="color:var(--expense); white-space:nowrap;">${fmtRp(val)}</strong>
+              </div>`;
+          }).join('');
+
+          donutEl.innerHTML = `
+            <div class="donut-wrap">
+              <div class="donut-svg-box">${svg}</div>
+              <div class="donut-legend">${legendHtml}</div>
+            </div>`;
+        }
+      }
 
       const el = document.getElementById('expensesList');
       if (list.length === 0) {
