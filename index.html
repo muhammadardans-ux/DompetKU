@@ -983,10 +983,9 @@
         <p id="greetingSub">Udah siap buat lihat status keuanganmu?</p>
       </div>
       <div class="date-meta">
-        <div class="date-month-label" id="monthLabelText">November 2026</div>
+        <input type="month" id="monthPicker" class="month-picker-inline" aria-label="Pilih Bulan" style="font-size:14px; font-weight:700; padding:6px 12px;" />
         <div class="date-sub-row">
           <span id="dayCounterText">Hari ke - 1</span>
-          <input type="month" id="monthPicker" class="month-picker-inline" aria-label="Pilih Bulan" />
         </div>
       </div>
     </div>
@@ -1839,11 +1838,6 @@
     }
 
     function updateDateHeader() {
-      const parts = state.selectedMonth.split('-');
-      const year = Number(parts[0]) || new Date().getFullYear();
-      const monthIdx = (Number(parts[1]) || 1) - 1;
-      document.getElementById('monthLabelText').textContent = `${MONTHS_ID[monthIdx] || ''} ${year}`;
-
       const now = new Date();
       const isCurrentMonth = state.selectedMonth === now.toISOString().slice(0, 7);
       document.getElementById('dayCounterText').textContent = isCurrentMonth
