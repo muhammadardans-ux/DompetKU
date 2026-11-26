@@ -1033,7 +1033,10 @@
         <div class="card">
           <div class="card-head">
             <h3>Saldo Dompet</h3>
-            <button class="link-action" onclick="switchTab('wallets')">Lihat semua</button>
+            <div style="display:flex; align-items:center; gap:10px;">
+              <button class="btn btn-soft-blue btn-sm" onclick="openTransferModal()">⇄ Transfer</button>
+              <button class="link-action" onclick="switchTab('wallets')">Lihat semua</button>
+            </div>
           </div>
           <div id="dashboardWalletsGrid"></div>
         </div>
@@ -1064,7 +1067,7 @@
 
     <!-- ==================== TAB: DOMPET / AKUN ==================== -->
     <section id="tab-wallets" class="tab-panel">
-      <div class="card">
+      <div class="card" style="margin-bottom:20px;">
         <div class="card-head">
           <div>
             <h2>Dompet & Akun Keuangan</h2>
@@ -1077,6 +1080,17 @@
         </div>
         <div id="walletTypeSummary" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px;"></div>
         <div id="walletsList" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:12px;"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3>Riwayat Transfer Antar Akun</h3>
+            <div class="card-subtitle">15 transfer terakhir yang tercatat di Google Sheets</div>
+          </div>
+          <button class="btn btn-soft-blue btn-sm" onclick="openTransferModal()">⇄ Transfer Baru</button>
+        </div>
+        <div id="transfersList" class="sub-list"></div>
       </div>
     </section>
 
@@ -1272,34 +1286,44 @@
   <div class="modal-backdrop" id="modalTransfer">
     <div class="modal">
       <div class="modal-header">
-        <h3>Transfer Antar Akun</h3>
+        <h3>⇄ Transfer Antar Akun</h3>
         <button class="btn btn-sm" onclick="closeModal('modalTransfer')">✕</button>
       </div>
       <form id="formTransfer" class="form-grid">
         <div class="form-row-2">
           <div class="field">
             <label>Dari Akun *</label>
-            <select name="FromID" id="transferFromSelect" required></select>
+            <select name="FromID" id="transferFromSelect" required onchange="updateTransferPreview()"></select>
           </div>
           <div class="field">
             <label>Ke Akun *</label>
-            <select name="ToID" id="transferToSelect" required></select>
+            <select name="ToID" id="transferToSelect" required onchange="updateTransferPreview()"></select>
           </div>
         </div>
         <div class="form-row-2">
           <div class="field">
             <label>Nominal Transfer (Rp) *</label>
-            <input type="number" name="Nominal" min="1" required placeholder="500000" />
+            <input type="number" name="Nominal" id="transferNominalInput" min="1" required placeholder="500000" oninput="updateTransferPreview()" />
           </div>
           <div class="field">
-            <label>Biaya Admin (Rp)</label>
-            <input type="number" name="BiayaAdmin" min="0" value="0" />
+            <label>Tanggal *</label>
+            <input type="date" name="Tanggal" id="transferDateInput" required />
+          </div>
+        </div>
+        <div class="field">
+          <label>Biaya Admin (Rp)</label>
+          <input type="number" name="BiayaAdmin" id="transferAdminInput" min="0" value="0" oninput="updateTransferPreview()" />
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
+            <button type="button" class="btn btn-sm" onclick="setTransferAdmin(0)">Gratis (Rp 0)</button>
+            <button type="button" class="btn btn-sm" onclick="setTransferAdmin(2500)">BI-FAST (Rp 2.500)</button>
+            <button type="button" class="btn btn-sm" onclick="setTransferAdmin(6500)">Online (Rp 6.500)</button>
           </div>
         </div>
         <div class="field">
           <label>Catatan</label>
-          <input type="text" name="Catatan" placeholder="Contoh: Top-up GoPay / Tarik tunai ATM" />
+          <input type="text" name="Catatan" placeholder="Contoh: Pindah dana dari MBCA ke Livin Mandiri" />
         </div>
+        <div id="transferPreviewBox" class="sub-card" style="font-size:12px; color:var(--text-body); display:none;"></div>
         <div class="modal-footer">
           <button type="button" class="btn btn-pill" onclick="closeModal('modalTransfer')">Batal</button>
           <button type="submit" class="btn btn-primary btn-pill">Proses Transfer</button>
@@ -1615,6 +1639,7 @@
       incomes: [],
       expenses: [],
       wallets: [],
+      transfers: [],
       sheetUrl: '',
       userEmail: '',
       selectedMonth: new Date().toISOString().slice(0, 7),
@@ -1822,6 +1847,7 @@
       state.incomes = res.incomes || [];
       state.expenses = res.expenses || [];
       state.wallets = res.wallets || [];
+      state.transfers = res.transfers || [];
       state.sheetUrl = res.sheetUrl || '';
       state.userEmail = res.userEmail || '';
 
@@ -2298,6 +2324,38 @@
           </div>
         </div>
       `).join('');
+
+      // Riwayat Transfer Antar Akun
+      const trfEl = document.getElementById('transfersList');
+      if (trfEl) {
+        const sortedTrf = [...state.transfers]
+          .sort((a, b) => String(b.Tanggal || '').localeCompare(String(a.Tanggal || '')))
+          .slice(0, 15);
+        if (sortedTrf.length === 0) {
+          trfEl.innerHTML = '<div class="empty-box">Belum ada riwayat transfer antar akun.</div>';
+        } else {
+          trfEl.innerHTML = sortedTrf.map((t) => `
+            <div class="sub-card">
+              <div class="sub-top">
+                <div class="brand-row">
+                  ${renderBrandLogo(t.DariAkun, '', true)}
+                  <span style="color:var(--text-muted); font-weight:700;">→</span>
+                  ${renderBrandLogo(t.KeAkun, '', true)}
+                  <div style="min-width:0;">
+                    <div class="sub-title">${esc(t.DariAkun)} → ${esc(t.KeAkun)}</div>
+                    <div class="sub-meta">
+                      <span>${esc(t.Tanggal)}</span>
+                      ${num(t.BiayaAdmin) > 0 ? `<span class="badge badge-orange">Admin ${fmtRp(t.BiayaAdmin)}</span>` : '<span class="badge badge-green">Gratis Admin</span>'}
+                      ${t.Catatan ? `<span>• ${esc(t.Catatan)}</span>` : ''}
+                    </div>
+                  </div>
+                </div>
+                <div class="sub-amount blue tabular">${fmtRp(t.Nominal)}</div>
+              </div>
+            </div>
+          `).join('');
+        }
+      }
     }
 
     function renderDebts() {
@@ -2644,7 +2702,50 @@
       populateWalletSelects();
       const toSel = document.getElementById('transferToSelect');
       if (toSel && toSel.options.length > 1) toSel.selectedIndex = 1;
+      const dateEl = document.getElementById('transferDateInput');
+      if (dateEl) dateEl.value = todayIso();
+      updateTransferPreview();
       document.getElementById('modalTransfer').classList.add('open');
+    }
+
+    function setTransferAdmin(amount) {
+      const el = document.getElementById('transferAdminInput');
+      if (el) {
+        el.value = amount;
+        updateTransferPreview();
+      }
+    }
+
+    function updateTransferPreview() {
+      const box = document.getElementById('transferPreviewBox');
+      if (!box) return;
+      const fromId = document.getElementById('transferFromSelect').value;
+      const toId = document.getElementById('transferToSelect').value;
+      const nominal = num(document.getElementById('transferNominalInput').value);
+      const admin = Math.max(0, num(document.getElementById('transferAdminInput').value));
+
+      if (nominal <= 0) {
+        box.style.display = 'none';
+        return;
+      }
+      const fromW = state.wallets.find((w) => String(w.ID) === String(fromId));
+      const toW = state.wallets.find((w) => String(w.ID) === String(toId));
+      const fromName = fromW ? fromW.Nama : 'Akun Sumber';
+      const toName = toW ? toW.Nama : 'Akun Tujuan';
+      const totalPotong = nominal + admin;
+
+      box.style.display = 'block';
+      box.innerHTML = `
+        <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+          <span>Potong dari <strong>${esc(fromName)}</strong>:</span>
+          <strong class="tabular" style="color:var(--expense);">-${fmtRp(totalPotong)}</strong>
+        </div>
+        <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+          <span>Masuk ke <strong>${esc(toName)}</strong>:</span>
+          <strong class="tabular" style="color:var(--green);">+${fmtRp(nominal)}</strong>
+        </div>
+        ${admin > 0 ? `<div style="color:var(--text-muted); font-size:11px;">Biaya admin ${fmtRp(admin)} otomatis dicatat ke daftar Pengeluaran.</div>` : ''}
+      `;
     }
 
     function openDebtModal(id) {
@@ -2792,7 +2893,8 @@
     /* ==================== LOCAL PREVIEW MOCK ==================== */
     function localMockServer(fnName, arg) {
       const key = 'dompetku_preview_db';
-      let db = JSON.parse(localStorage.getItem(key) || '{"debts":[],"payments":[],"incomes":[],"expenses":[],"wallets":[]}');
+      let db = JSON.parse(localStorage.getItem(key) || '{"debts":[],"payments":[],"incomes":[],"expenses":[],"wallets":[],"transfers":[]}');
+      if (!db.transfers) db.transfers = [];
       if (!db.wallets || db.wallets.length === 0) {
         db.wallets = [
           { ID: 'DMP-001', Nama: 'MBCA', Tipe: 'Bank', Saldo: 0, Catatan: 'Rekening BCA', DiperbaruiPada: todayIso() },
@@ -2821,6 +2923,10 @@
         if (fromW && toW) {
           fromW.Saldo = num(fromW.Saldo) - (amt + fee);
           toW.Saldo = num(toW.Saldo) + amt;
+          db.transfers.push({ ID: genId('TRF'), Tanggal: arg.Tanggal || todayIso(), DariAkun: fromW.Nama, KeAkun: toW.Nama, Nominal: amt, BiayaAdmin: fee, Catatan: arg.Catatan || '' });
+          if (fee > 0) {
+            db.expenses.push({ ID: genId('KLR'), Nama: 'Biaya Admin Transfer (' + fromW.Nama + ' → ' + toW.Nama + ')', Kategori: 'Lainnya', Nominal: fee, Tanggal: arg.Tanggal || todayIso(), Catatan: arg.Catatan || '' });
+          }
         }
       } else if (fnName === 'seedSampleData') {
         const ym = todayIso().slice(0, 7);

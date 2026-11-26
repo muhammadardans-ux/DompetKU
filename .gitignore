@@ -5,3 +5,6 @@
 Code.gs
 logos/
 PANDUAN_*.md
+.clasp.json
+.claspignore
+appsscript.json
