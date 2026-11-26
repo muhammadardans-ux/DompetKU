@@ -2037,12 +2037,7 @@
         return num(dueDay) < todayDay ? nextYm : ym;
       };
 
-      const isPaidForCycle = (debt) => {
-        const targetYm = getDueYm(debt.JatuhTempoTgl);
-        return state.payments.some(
-          (p) => String(p.HutangID) === String(debt.ID) && String(p.Tanggal || '').startsWith(targetYm)
-        );
-      };
+      const isPaidForCycle = (debt) => isDebtPaidForCycle(debt, getDueYm(debt.JatuhTempoTgl));
 
       const billableDebts = activeDebts.filter((d) => num(d.CicilanBulanan) > 0);
       const unpaidThisMonth = billableDebts.filter((d) => !isPaidForCycle(d));
@@ -2337,6 +2332,35 @@
       return `<span class="${cls}" style="background:${bg}; color:${fg}; box-shadow:none; border:1px solid rgba(0,0,0,0.06);">${esc(initials)}</span>`;
     }
 
+    function isDebtPaidForCycle(debt, targetYm) {
+      const [ty, tm] = String(targetYm || '').split('-').map(Number);
+      if (!ty || !tm) return false;
+      const dueDay = clampDay(debt.JatuhTempoTgl, ty, tm);
+      const prevDate = new Date(ty, tm - 2, 1);
+      const prevYm = prevDate.getFullYear() + '-' + String(prevDate.getMonth() + 1).padStart(2, '0');
+      const dueDateObj = new Date(ty, tm - 1, dueDay);
+
+      return state.payments.some((p) => {
+        if (String(p.HutangID) !== String(debt.ID)) return false;
+        const pStr = String(p.Tanggal || '').slice(0, 10);
+        if (pStr.startsWith(targetYm)) return true;
+        // Deteksi bayar lebih awal di bulan sebelumnya (setelah tgl jatuh tempo bulan lalu lewat)
+        if (pStr.startsWith(prevYm)) {
+          const [py, pm, pd] = pStr.split('-').map(Number);
+          if (!py || !pm || !pd) return false;
+          const pDateObj = new Date(py, pm - 1, pd);
+          const diffDays = (dueDateObj - pDateObj) / 86400000;
+          if (pd > num(debt.JatuhTempoTgl) && (diffDays <= 20 || pd >= 20)) return true;
+        }
+        return false;
+      });
+    }
+
+    function clampDay(day, year, month) {
+      const maxD = new Date(year, month, 0).getDate();
+      return Math.max(1, Math.min(maxD, num(day) || 1));
+    }
+
     function walletTypeBadge(tipe) {
       const map = {
         'Bank': 'badge-blue',
@@ -2450,9 +2474,7 @@
           const pct = Math.min(100, Math.max(0, ((awal - sisa) / awal) * 100));
           const isLunas = sisa <= 0 || d.Status === 'Lunas';
           const cycleYm = getDueYm(d.JatuhTempoTgl);
-          const isPaidThisMonth = state.payments.some(
-            (p) => String(p.HutangID) === String(d.ID) && String(p.Tanggal || '').startsWith(cycleYm)
-          );
+          const isPaidThisMonth = isDebtPaidForCycle(d, cycleYm);
           const estMonths = !isLunas && num(d.CicilanBulanan) > 0 ? Math.ceil(sisa / num(d.CicilanBulanan)) : 0;
 
           return `
