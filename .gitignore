@@ -1,0 +1,7 @@
+# Jangan pernah upload data keuangan pribadi atau file backend ke repo publik
+*.xlsx
+*.xls
+*.csv
+Code.gs
+logos/
+PANDUAN_*.md
