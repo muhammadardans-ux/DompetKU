@@ -2140,12 +2140,18 @@
       document.getElementById('kpiDebtSub').textContent =
         `Cicilan/bln: ${fmtRp(totalMonthlyInstallment)} • ${activeDebts.length} aktif`;
 
-      const totalSaldo = sum(state.wallets, 'Saldo');
+      const isCicilanWallet = (w) => String(w.Nama || '').toLowerCase().includes('cicilan');
+      const mainWallets = state.wallets.filter((w) => !isCicilanWallet(w));
+      const cicilanWallets = state.wallets.filter(isCicilanWallet);
+      const totalSaldo = sum(mainWallets, 'Saldo');
+      const totalCicilanSaved = sum(cicilanWallets, 'Saldo');
       const saldoEl = document.getElementById('kpiTotalSaldo');
       saldoEl.textContent = fmtRp(totalSaldo);
       saldoEl.className = 'kpi-value tabular ' + (totalSaldo >= 0 ? 'is-blue' : 'is-expense');
       document.getElementById('kpiCashflowSub').textContent = state.wallets.length > 0
-        ? `${state.wallets.length} akun • Cashflow bln ini: ${fmtRp(cashflow)}`
+        ? (cicilanWallets.length > 0
+            ? `${mainWallets.length} akun • Tab. Cicilan terpisah: ${fmtShort(totalCicilanSaved)}`
+            : `${mainWallets.length} akun • Cashflow bln ini: ${fmtRp(cashflow)}`)
         : `Cashflow bln ini: ${fmtRp(cashflow)} • Klik untuk tambah akun`;
 
       // Progress & DTI
