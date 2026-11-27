@@ -1759,6 +1759,15 @@
       } else {
         document.getElementById('btnPwaSettings').style.display = 'inline-flex';
         if (pwaConfig.apiUrl && pwaConfig.pin) {
+          // Tampilkan cache lokal secara instan (0ms) sambil refresh diam-diam di background
+          const cached = localStorage.getItem(PWA_STORAGE.CACHE);
+          if (cached) {
+            try {
+              applyServerData(JSON.parse(cached));
+              loadData(null, true);
+              return;
+            } catch (_) {}
+          }
           loadData('Menyinkronkan dengan Google Sheets...');
         } else {
           openPwaAuthModal(true);
@@ -1845,27 +1854,162 @@
         : `Periode ${state.selectedMonth}`;
     }
 
-    /* ==================== SERVER BRIDGE ==================== */
-    function callServer(fnName, arg, loadingMsg, successMsg) {
-      setLoading(true, loadingMsg || 'Menyimpan...');
+    /* ==================== SERVER BRIDGE (OPTIMISTIC INSTANT UI) ==================== */
+    const WRITE_ACTIONS = new Set([
+      'saveDebt', 'deleteDebt', 'recordDebtPayment',
+      'saveIncome', 'deleteIncome',
+      'saveExpense', 'deleteExpense',
+      'saveWallet', 'deleteWallet', 'transferWallet'
+    ]);
+
+    function genClientId(prefix) {
+      return prefix + '-' + Date.now().toString(36).toUpperCase() + '-' + Math.floor(Math.random() * 900 + 100);
+    }
+
+    function applyOptimisticUpdate(fnName, arg) {
+      const payload = (arg && typeof arg === 'object') ? { ...arg } : arg;
+
+      if (fnName === 'saveDebt') {
+        if (!payload.ID) payload.ID = genClientId('HTG');
+        if (!payload.DibuatPada) payload.DibuatPada = todayIso();
+        const sisa = payload.SisaHutang !== '' && payload.SisaHutang !== undefined ? num(payload.SisaHutang) : num(payload.TotalAwal);
+        const item = {
+          ...payload,
+          TotalAwal: num(payload.TotalAwal),
+          SisaHutang: Math.max(0, sisa),
+          CicilanBulanan: num(payload.CicilanBulanan),
+          BungaTahunan: num(payload.BungaTahunan),
+          JatuhTempoTgl: num(payload.JatuhTempoTgl) || 1,
+          Status: sisa <= 0 ? 'Lunas' : (payload.Status || 'Aktif')
+        };
+        const idx = state.debts.findIndex((d) => String(d.ID) === String(item.ID));
+        if (idx >= 0) state.debts[idx] = item; else state.debts.push(item);
+      } else if (fnName === 'deleteDebt') {
+        state.debts = state.debts.filter((d) => String(d.ID) !== String(payload));
+      } else if (fnName === 'recordDebtPayment') {
+        payload.PaymentID = genClientId('BYR');
+        payload.ExpenseID = genClientId('KLR');
+        const d = state.debts.find((x) => String(x.ID) === String(payload.HutangID));
+        const amt = num(payload.Nominal);
+        if (d) {
+          d.SisaHutang = Math.max(0, num(d.SisaHutang) - amt);
+          if (d.SisaHutang <= 0) d.Status = 'Lunas';
+          state.payments.push({ ID: payload.PaymentID, HutangID: d.ID, NamaHutang: d.Nama, Tanggal: payload.Tanggal, Nominal: amt, Catatan: payload.Catatan || '' });
+          if (payload.CatatKePengeluaran) {
+            state.expenses.push({ ID: payload.ExpenseID, Nama: 'Cicilan: ' + d.Nama, Kategori: 'Cicilan Hutang', Nominal: amt, Tanggal: payload.Tanggal, Catatan: payload.Catatan || 'Otomatis dari pembayaran hutang' });
+          }
+        }
+        if (payload.DompetID) {
+          const w = state.wallets.find((x) => String(x.ID) === String(payload.DompetID));
+          if (w) { w.Saldo = num(w.Saldo) - amt; w.DiperbaruiPada = todayIso(); }
+        }
+      } else if (fnName === 'saveIncome') {
+        const isNew = !payload.ID;
+        payload._isNew = isNew;
+        if (isNew) payload.ID = genClientId('INC');
+        const amt = num(payload.Nominal);
+        const item = { ...payload, Nominal: amt };
+        const idx = state.incomes.findIndex((x) => String(x.ID) === String(item.ID));
+        if (idx >= 0) state.incomes[idx] = item; else state.incomes.push(item);
+        if (isNew && payload.DompetID && payload.Status !== 'Rencana' && amt > 0) {
+          const w = state.wallets.find((x) => String(x.ID) === String(payload.DompetID));
+          if (w) { w.Saldo = num(w.Saldo) + amt; w.DiperbaruiPada = todayIso(); }
+        }
+      } else if (fnName === 'deleteIncome') {
+        state.incomes = state.incomes.filter((x) => String(x.ID) !== String(payload));
+      } else if (fnName === 'saveExpense') {
+        const isNew = !payload.ID;
+        payload._isNew = isNew;
+        if (isNew) payload.ID = genClientId('KLR');
+        const amt = num(payload.Nominal);
+        const item = { ...payload, Nominal: amt };
+        const idx = state.expenses.findIndex((x) => String(x.ID) === String(item.ID));
+        if (idx >= 0) state.expenses[idx] = item; else state.expenses.push(item);
+        if (isNew && payload.DompetID && amt > 0) {
+          const w = state.wallets.find((x) => String(x.ID) === String(payload.DompetID));
+          if (w) { w.Saldo = num(w.Saldo) - amt; w.DiperbaruiPada = todayIso(); }
+        }
+      } else if (fnName === 'deleteExpense') {
+        state.expenses = state.expenses.filter((x) => String(x.ID) !== String(payload));
+      } else if (fnName === 'saveWallet') {
+        if (!payload.ID) payload.ID = genClientId('DMP');
+        const item = { ...payload, Saldo: num(payload.Saldo), DiperbaruiPada: todayIso() };
+        const idx = state.wallets.findIndex((x) => String(x.ID) === String(item.ID));
+        if (idx >= 0) state.wallets[idx] = item; else state.wallets.push(item);
+      } else if (fnName === 'deleteWallet') {
+        state.wallets = state.wallets.filter((x) => String(x.ID) !== String(payload));
+      } else if (fnName === 'transferWallet') {
+        payload.TransferID = genClientId('TRF');
+        payload.AdminExpenseID = genClientId('KLR');
+        const fromW = state.wallets.find((w) => String(w.ID) === String(payload.FromID));
+        const toW = state.wallets.find((w) => String(w.ID) === String(payload.ToID));
+        const amt = num(payload.Nominal);
+        const fee = Math.max(0, num(payload.BiayaAdmin));
+        const tgl = payload.Tanggal || todayIso();
+        if (fromW && toW) {
+          fromW.Saldo = num(fromW.Saldo) - (amt + fee);
+          fromW.DiperbaruiPada = todayIso();
+          toW.Saldo = num(toW.Saldo) + amt;
+          toW.DiperbaruiPada = todayIso();
+          state.transfers.push({ ID: payload.TransferID, Tanggal: tgl, DariAkun: fromW.Nama, KeAkun: toW.Nama, Nominal: amt, BiayaAdmin: fee, Catatan: payload.Catatan || '' });
+          if (fee > 0) {
+            state.expenses.push({ ID: payload.AdminExpenseID, Nama: 'Biaya Admin Transfer (' + fromW.Nama + ' → ' + toW.Nama + ')', Kategori: 'Lainnya', Nominal: fee, Tanggal: tgl, Catatan: payload.Catatan || 'Otomatis dari transfer antar akun' });
+          }
+        }
+      }
+
+      saveOfflineCache();
+      populateWalletSelects();
+      renderAll();
+      return payload;
+    }
+
+    function saveOfflineCache() {
+      try {
+        localStorage.setItem(PWA_STORAGE.CACHE, JSON.stringify({
+          debts: state.debts,
+          payments: state.payments,
+          incomes: state.incomes,
+          expenses: state.expenses,
+          wallets: state.wallets,
+          transfers: state.transfers,
+          sheetUrl: state.sheetUrl,
+          userEmail: state.userEmail
+        }));
+      } catch (_) {}
+    }
+
+    function callServer(fnName, arg, loadingMsg, successMsg, silent) {
+      const isWrite = WRITE_ACTIONS.has(fnName);
+      let serverArg = arg;
+
+      // Untuk aksi simpan/hapus/bayar/transfer: update UI INSTAN (0ms), lalu sinkron ke Sheets di background!
+      if (isWrite && (!pwaConfig.localPreview || isGas)) {
+        serverArg = applyOptimisticUpdate(fnName, arg);
+        showToast('↻ Menyimpan ke Sheets...');
+      } else if (!silent) {
+        setLoading(true, loadingMsg || 'Menyinkronkan...');
+      }
+
       if (isGas) {
         const runner = google.script.run
           .withSuccessHandler((res) => {
             setLoading(false);
-            applyServerData(res);
-            if (successMsg) showToast(successMsg);
+            if (res && !res.fast) applyServerData(res);
+            if (successMsg) showToast('✓ ' + successMsg);
           })
           .withFailureHandler((err) => {
             setLoading(false);
             alert('Terjadi kesalahan: ' + (err && err.message ? err.message : err));
+            if (isWrite) loadData(null, true);
           });
-        if (arg === undefined || arg === null) runner[fnName]();
-        else runner[fnName](arg);
+        if (serverArg === undefined || serverArg === null) runner[fnName]();
+        else runner[fnName](serverArg);
       } else if (!pwaConfig.localPreview && pwaConfig.apiUrl && pwaConfig.pin) {
         fetch(pwaConfig.apiUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ pin: pwaConfig.pin, action: fnName, payload: arg })
+          body: JSON.stringify({ pin: pwaConfig.pin, action: fnName, payload: serverArg })
         })
           .then((r) => r.json())
           .then((json) => {
@@ -1879,24 +2023,33 @@
                 openPwaAuthModal(true, errMsg);
               } else {
                 alert(errMsg);
+                if (isWrite) loadData(null, true);
               }
               return;
             }
-            try { localStorage.setItem(PWA_STORAGE.CACHE, JSON.stringify(json.data)); } catch (_) {}
-            applyServerData(json.data);
-            if (successMsg) showToast(successMsg);
+            if (json.data && !json.data.fast) {
+              applyServerData(json.data);
+              saveOfflineCache();
+            }
+            if (successMsg) showToast('✓ ' + successMsg);
           })
           .catch(() => {
             setLoading(false);
             if (fnName === 'getAllData') {
               const cached = localStorage.getItem(PWA_STORAGE.CACHE);
               if (cached) {
-                applyServerData(JSON.parse(cached));
-                showToast('Mode Offline — menampilkan data terakhir');
+                if (!silent) {
+                  applyServerData(JSON.parse(cached));
+                  showToast('Mode Offline — menampilkan data terakhir');
+                }
                 return;
               }
             }
-            openPwaAuthModal(false, 'Tidak bisa terhubung ke URL Apps Script. Pastikan koneksi internet aktif dan deploy Apps Script memakai akses "Anyone".');
+            if (isWrite) {
+              showToast('⚠ Gagal sync ke Sheets (cek koneksi internet)');
+            } else {
+              openPwaAuthModal(false, 'Tidak bisa terhubung ke URL Apps Script. Pastikan koneksi internet aktif dan deploy Apps Script memakai akses "Anyone".');
+            }
           });
       } else {
         setTimeout(() => {
@@ -1904,12 +2057,12 @@
           setLoading(false);
           applyServerData(res);
           if (successMsg) showToast(successMsg + ' (Preview Lokal)');
-        }, 160);
+        }, 120);
       }
     }
 
-    function loadData(msg) {
-      callServer('getAllData', null, msg);
+    function loadData(msg, silent) {
+      callServer('getAllData', null, msg, null, silent);
     }
 
     function applyServerData(res) {
