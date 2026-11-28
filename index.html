@@ -928,6 +928,92 @@
     }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
     @media (min-width: 768px) { .toast { bottom: 24px; } }
+
+    /* Floating Calculator FAB & Mini App */
+    .calc-fab {
+      position: fixed;
+      right: 16px;
+      bottom: calc(88px + env(safe-area-inset-bottom));
+      width: 50px;
+      height: 50px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      background: linear-gradient(135deg, #0288d1, #0277bd);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      z-index: 55;
+      box-shadow: 0 8px 22px rgba(2, 119, 189, 0.34), 0 2px 6px rgba(15, 23, 42, 0.12);
+      transition: transform 0.15s ease, box-shadow 0.2s ease;
+    }
+
+    .calc-fab:hover {
+      box-shadow: 0 10px 26px rgba(2, 119, 189, 0.44);
+      transform: translateY(-2px);
+    }
+    .calc-fab:active { transform: scale(0.93); }
+
+    @media (min-width: 768px) {
+      .calc-fab { right: 24px; bottom: 24px; }
+    }
+
+    .calc-modal { max-width: 340px; padding: 18px; }
+
+    .calc-screen {
+      background: var(--surface-sub);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      padding: 14px 16px;
+      text-align: right;
+      margin-bottom: 12px;
+      min-height: 82px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      word-break: break-all;
+    }
+
+    .calc-expr {
+      font-size: 13px;
+      color: var(--text-muted);
+      min-height: 18px;
+      margin-bottom: 4px;
+    }
+
+    .calc-result {
+      font-size: 28px;
+      font-weight: 800;
+      color: var(--text-strong);
+      line-height: 1.15;
+    }
+
+    .calc-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+
+    .calc-key {
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text-strong);
+      height: 50px;
+      border-radius: 14px;
+      font-family: inherit;
+      font-size: 17px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.12s, transform 0.1s;
+    }
+
+    .calc-key:active { transform: scale(0.95); }
+    .calc-key:hover { background: #f3f4f6; }
+    .calc-key.op { background: var(--primary-soft); border-color: #bae6fd; color: var(--primary); }
+    .calc-key.op:hover { background: #cceeff; }
+    .calc-key.fn { background: var(--surface-sub); color: var(--expense); }
+    .calc-key.eq { background: var(--primary); border-color: var(--primary); color: #ffffff; }
+    .calc-key.eq:hover { background: var(--primary-hover); }
   </style>
 </head>
 <body>
@@ -1677,6 +1763,60 @@
           <button type="submit" class="btn btn-primary btn-pill">Hubungkan & Buka</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Floating Calculator Button (above bottom nav on mobile) -->
+  <button class="calc-fab" id="btnCalcFab" onclick="openCalculator()" title="Kalkulator Cepat" aria-label="Buka Kalkulator">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="4" y="2" width="16" height="20" rx="2"/>
+      <line x1="8" y1="6" x2="16" y2="6"/>
+      <line x1="8" y1="10" x2="8.01" y2="10"/><line x1="12" y1="10" x2="12.01" y2="10"/><line x1="16" y1="10" x2="16.01" y2="10"/>
+      <line x1="8" y1="14" x2="8.01" y2="14"/><line x1="12" y1="14" x2="12.01" y2="14"/><line x1="16" y1="14" x2="16.01" y2="14"/>
+      <line x1="8" y1="18" x2="8.01" y2="18"/><line x1="12" y1="18" x2="16" y2="18"/>
+    </svg>
+  </button>
+
+  <!-- MODAL: MINI APP KALKULATOR -->
+  <div class="modal-backdrop" id="modalCalculator" style="z-index:80;">
+    <div class="modal calc-modal">
+      <div class="modal-header" style="margin-bottom:12px;">
+        <h3>Kalkulator</h3>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button type="button" class="btn btn-soft-blue btn-sm" onclick="copyCalcResult()">Salin Hasil</button>
+          <button type="button" class="btn btn-sm" onclick="closeModal('modalCalculator')">✕</button>
+        </div>
+      </div>
+      <div class="calc-screen">
+        <div class="calc-expr tabular" id="calcExpr"></div>
+        <div class="calc-result tabular" id="calcResult">0</div>
+      </div>
+      <div class="calc-grid">
+        <button type="button" class="calc-key fn" onclick="calcInput('C')">C</button>
+        <button type="button" class="calc-key fn" onclick="calcInput('BS')">⌫</button>
+        <button type="button" class="calc-key op" onclick="calcInput('%')">%</button>
+        <button type="button" class="calc-key op" onclick="calcInput('/')">÷</button>
+
+        <button type="button" class="calc-key" onclick="calcInput('7')">7</button>
+        <button type="button" class="calc-key" onclick="calcInput('8')">8</button>
+        <button type="button" class="calc-key" onclick="calcInput('9')">9</button>
+        <button type="button" class="calc-key op" onclick="calcInput('*')">×</button>
+
+        <button type="button" class="calc-key" onclick="calcInput('4')">4</button>
+        <button type="button" class="calc-key" onclick="calcInput('5')">5</button>
+        <button type="button" class="calc-key" onclick="calcInput('6')">6</button>
+        <button type="button" class="calc-key op" onclick="calcInput('-')">−</button>
+
+        <button type="button" class="calc-key" onclick="calcInput('1')">1</button>
+        <button type="button" class="calc-key" onclick="calcInput('2')">2</button>
+        <button type="button" class="calc-key" onclick="calcInput('3')">3</button>
+        <button type="button" class="calc-key op" onclick="calcInput('+')">+</button>
+
+        <button type="button" class="calc-key" style="font-size:14px;" onclick="calcInput('000')">000</button>
+        <button type="button" class="calc-key" onclick="calcInput('0')">0</button>
+        <button type="button" class="calc-key" onclick="calcInput('.')">,</button>
+        <button type="button" class="calc-key eq" onclick="calcInput('=')">=</button>
+      </div>
     </div>
   </div>
 
@@ -3249,6 +3389,123 @@
     function closeModal(id) {
       document.getElementById(id).classList.remove('open');
     }
+
+    /* ==================== MINI APP KALKULATOR ==================== */
+    let calcExprStr = '';
+    let calcLastValue = 0;
+
+    function openCalculator() {
+      document.getElementById('modalCalculator').classList.add('open');
+      renderCalc();
+    }
+
+    function calcInput(key) {
+      if (key === 'C') {
+        calcExprStr = '';
+        calcLastValue = 0;
+        renderCalc();
+        return;
+      }
+      if (key === 'BS') {
+        calcExprStr = calcExprStr.slice(0, -1);
+        renderCalc();
+        return;
+      }
+      if (key === '%') {
+        const val = evalCalcSafe(calcExprStr);
+        if (val !== null) {
+          calcExprStr = String(val / 100);
+          renderCalc();
+        }
+        return;
+      }
+      if (key === '=') {
+        const val = evalCalcSafe(calcExprStr);
+        if (val !== null) {
+          calcLastValue = val;
+          calcExprStr = String(Number(val.toFixed(6)));
+          renderCalc(true);
+        }
+        return;
+      }
+
+      const isOp = ['+', '-', '*', '/'].includes(key);
+      if (isOp) {
+        if (!calcExprStr) {
+          if (key === '-') calcExprStr = '-';
+        } else if (['+', '-', '*', '/'].includes(calcExprStr.slice(-1))) {
+          calcExprStr = calcExprStr.slice(0, -1) + key;
+        } else {
+          calcExprStr += key;
+        }
+      } else if (key === '.') {
+        const parts = calcExprStr.split(/[+\-*/]/);
+        if (!parts[parts.length - 1].includes('.')) {
+          calcExprStr += (parts[parts.length - 1] === '' ? '0.' : '.');
+        }
+      } else {
+        if (calcExprStr === '0' && key !== '000') calcExprStr = key;
+        else if (calcExprStr === '' && key === '000') calcExprStr = '0';
+        else calcExprStr += key;
+      }
+      renderCalc();
+    }
+
+    function evalCalcSafe(expr) {
+      const cleaned = String(expr || '').replace(/[+\-*/.]+$/, '');
+      if (!cleaned || !/^[0-9+\-*/.]+$/.test(cleaned)) return null;
+      try {
+        const val = Function('"use strict"; return (' + cleaned + ')')();
+        return (typeof val === 'number' && isFinite(val)) ? val : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function formatCalcNum(n) {
+      if (!isFinite(n)) return '0';
+      const rounded = Math.round(n * 100) / 100;
+      return rounded.toLocaleString('id-ID', { maximumFractionDigits: 2 });
+    }
+
+    function renderCalc(committed) {
+      const exprEl = document.getElementById('calcExpr');
+      const resEl = document.getElementById('calcResult');
+      if (!exprEl || !resEl) return;
+
+      const prettyExpr = calcExprStr
+        .replace(/\*/g, ' × ')
+        .replace(/\//g, ' ÷ ')
+        .replace(/\+/g, ' + ')
+        .replace(/-/g, ' − ')
+        .replace(/\./g, ',');
+
+      const val = evalCalcSafe(calcExprStr);
+      if (val !== null) calcLastValue = val;
+
+      exprEl.textContent = committed ? '' : prettyExpr;
+      resEl.textContent = calcExprStr === '' ? '0' : (val !== null ? formatCalcNum(val) : prettyExpr);
+    }
+
+    function copyCalcResult() {
+      const raw = String(Math.round(calcLastValue));
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(raw).then(() => showToast('✓ Hasil disalin: ' + fmtRp(calcLastValue))).catch(() => showToast('Hasil: ' + raw));
+      } else {
+        showToast('Hasil: ' + raw);
+      }
+    }
+
+    document.addEventListener('keydown', (e) => {
+      const modal = document.getElementById('modalCalculator');
+      if (!modal || !modal.classList.contains('open')) return;
+      if (e.key >= '0' && e.key <= '9') { e.preventDefault(); calcInput(e.key); }
+      else if (['+', '-', '*', '/', '%'].includes(e.key)) { e.preventDefault(); calcInput(e.key); }
+      else if (e.key === '.' || e.key === ',') { e.preventDefault(); calcInput('.'); }
+      else if (e.key === 'Enter' || e.key === '=') { e.preventDefault(); calcInput('='); }
+      else if (e.key === 'Backspace') { e.preventDefault(); calcInput('BS'); }
+      else if (e.key === 'Escape') { closeModal('modalCalculator'); }
+    });
 
     /* ==================== UI HELPERS ==================== */
     function switchTab(tabName) {
