@@ -1848,6 +1848,11 @@
       'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
     ];
 
+    function currentYm() {
+      const d = new Date();
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+    }
+
     let state = {
       debts: [],
       payments: [],
@@ -1857,7 +1862,7 @@
       transfers: [],
       sheetUrl: '',
       userEmail: '',
-      selectedMonth: new Date().toISOString().slice(0, 7),
+      selectedMonth: currentYm(),
       strategy: 'snowball',
       extraPay: 0,
       expenseCategoryFilter: '',
@@ -1871,7 +1876,7 @@
       updateDateHeader();
 
       monthPicker.addEventListener('change', (e) => {
-        state.selectedMonth = e.target.value || new Date().toISOString().slice(0, 7);
+        state.selectedMonth = e.target.value || currentYm();
         updateDateHeader();
         renderAll();
       });
@@ -1988,7 +1993,7 @@
 
     function updateDateHeader() {
       const now = new Date();
-      const isCurrentMonth = state.selectedMonth === now.toISOString().slice(0, 7);
+      const isCurrentMonth = state.selectedMonth === currentYm();
       document.getElementById('dayCounterText').textContent = isCurrentMonth
         ? `Hari ke - ${now.getDate()}`
         : `Periode ${state.selectedMonth}`;
@@ -2327,7 +2332,7 @@
       // Helper: hitung bulan jatuh tempo terdekat (jika bulan berjalan & tgl jatuh tempo sudah lewat, berarti jatuh tempo bulan depan)
       const nowDate = new Date();
       const todayDay = nowDate.getDate();
-      const isCurrentMonth = ym === nowDate.toISOString().slice(0, 7);
+      const isCurrentMonth = ym === currentYm();
       const nextMonthDate = new Date(nowDate.getFullYear(), nowDate.getMonth() + 1, 1);
       const nextYm = nextMonthDate.getFullYear() + '-' + String(nextMonthDate.getMonth() + 1).padStart(2, '0');
 
@@ -2751,7 +2756,7 @@
       const ym = state.selectedMonth;
       const nowDate = new Date();
       const todayDay = nowDate.getDate();
-      const isCurrentMonth = ym === nowDate.toISOString().slice(0, 7);
+      const isCurrentMonth = ym === currentYm();
       const nextMonthDate = new Date(nowDate.getFullYear(), nowDate.getMonth() + 1, 1);
       const nextYm = nextMonthDate.getFullYear() + '-' + String(nextMonthDate.getMonth() + 1).padStart(2, '0');
 
